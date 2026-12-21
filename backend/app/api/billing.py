@@ -14,6 +14,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from fastapi.security import HTTPBearer
+from passlib.hash import pbkdf2_sha256
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, SecretStr
 
@@ -28,6 +29,30 @@ PAYMENT_FIELDS = "p.id,p.user_id,p.amount,p.currency,p.reference,p.status,p.crea
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def configure_admin(username: str, password: str) -> None:
+    clean_user = username.strip()
+    if len(clean_user) < 4 or len(password) < 15 or clean_user == password:
+        raise ValueError("Use a username of 4+ characters and a distinct password of 15+ characters.")
+    hasher = pbkdf2_sha256.using(rounds=600000)
+    with closing(get_connection()) as db, db:
+        db.execute(
+            "INSERT OR REPLACE INTO administrator(id,login_hash,password_hash) VALUES(1,?,?)",
+            (hasher.hash(clean_user), hasher.hash(password)),
+        )
+
+
+def bootstrap_admin_from_env(username: str | None, password: str | None) -> bool:
+    if not username or not password:
+        return False
+    clean_user = username.strip()
+    with closing(get_connection()) as db:
+        row = db.execute("SELECT login_hash, password_hash FROM administrator WHERE id=1").fetchone()
+    if row and verify_password(clean_user, row["login_hash"]) and verify_password(password, row["password_hash"]):
+        return True
+    configure_admin(clean_user, password)
+    return True
 
 
 def admin_session(auth=Depends(HTTPBearer(auto_error=False))):
@@ -49,7 +74,10 @@ def login(body: Login):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM administrator").fetchone()
         if not row:
-            raise HTTPException(403, "Run manage_admin.py on the server first.")
+            raise HTTPException(
+                403,
+                "Administrator not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD (15+ chars) in server environment variables, or run manage_admin.py on the server.",
+            )
         if row["locked_until"] > time.time():
             raise HTTPException(429, "Too many attempts. Try again in 5 minutes.")
         name_ok = verify_password(body.username.get_secret_value().strip(), row["login_hash"])

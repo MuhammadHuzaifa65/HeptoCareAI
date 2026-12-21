@@ -3,7 +3,7 @@ from io import BytesIO
 
 from fastapi.testclient import TestClient
 from PIL import Image
-from app.api.billing import next_month
+from app.api.billing import bootstrap_admin_from_env, next_month
 from app.core import db
 from app.main import app
 from manage_admin import configure
@@ -57,3 +57,18 @@ def test_membership_review():
     client.post("admin/logout",headers=admin)
     assert client.get("admin/overview",headers=admin).status_code == 401
     assert next_month(datetime(2028,1,31)) == datetime(2028,2,29)
+
+
+def test_bootstrap_admin_from_env():
+    assert bootstrap_admin_from_env(None, None) is False
+    assert bootstrap_admin_from_env("railwayadmin", "Railway-Strong-Passphrase-2026!") is True
+    client = TestClient(app, base_url="http://testserver/api/v1/")
+    res = client.post(
+        "admin/login",
+        json={"username": "railwayadmin", "password": "Railway-Strong-Passphrase-2026!"},
+    )
+    assert res.status_code == 200
+    token = res.json()["token"]
+    # Calling bootstrap again with identical credentials preserves the active session
+    assert bootstrap_admin_from_env("railwayadmin", "Railway-Strong-Passphrase-2026!") is True
+    assert client.get("admin/overview", headers={"Authorization": f"Bearer {token}"}).status_code == 200

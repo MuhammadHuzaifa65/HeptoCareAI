@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     CT_GPU_ENDPOINT: str = ""
     CT_GPU_PROXY_TOKEN: SecretStr | None = None
     CT_GPU_TIMEOUT_SECONDS: float = Field(default=60, gt=0, le=120)
+    ADMIN_USERNAME: Optional[str] = None
+    ADMIN_PASSWORD: Optional[SecretStr] = None
 
 
 settings = Settings()
