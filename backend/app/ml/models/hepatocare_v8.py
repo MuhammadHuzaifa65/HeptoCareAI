@@ -196,7 +196,7 @@ def run_v8_analysis(
     result.analysis_status = "ANALYSIS_COMPLETED"
     result.processing_status = "completed"
     result.prediction_or_segmentation_result = (
-        "Experimental flag for a liver lesion" if score >= threshold else "Below the experimental lesion threshold"
+        "Experimental flag for a liver lesion" if score >= threshold else "No liver lesion detected above the experimental V8 threshold."
     )
     result.explanation = "V8 compared its uncalibrated lesion score with the threshold saved during training."
     result.findings = {"lesion_score": score, "decision_threshold": threshold}

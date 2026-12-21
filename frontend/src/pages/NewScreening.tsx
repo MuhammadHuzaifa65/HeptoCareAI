@@ -175,6 +175,10 @@ export default function NewScreening() {
       setScanError('Choose one file or a complete DICOM series')
       return
     }
+    if (nifti && files[0].size > 300 * 1024 * 1024) {
+      toast.error('Choose a NIfTI file of 300 MB or less.')
+      return
+    }
     const useHostedCt = hostedCtEnabled && nifti && modality !== 'MRI' && window.confirm(
       'Send this de-identified research CT to the configured cloud service for processing? Choose Cancel to process it locally.',
     )
@@ -456,7 +460,7 @@ export default function NewScreening() {
                   <CloudUpload aria-hidden="true" className="mb-3 h-9 w-9 text-teal-700" />
                   <span className="font-semibold text-slate-900">{scanAnalysis || pdfNote || imageResult ? 'Choose another file' : 'Choose files'}</span>
                   <span className="mt-1 text-sm text-slate-600">3D CT or MRI scan, PNG, JPEG, WebP, or PDF lab report</span>
-                  <span className="mt-1 text-xs text-slate-500">Use .nii, .nii.gz or a complete DICOM series for scan analysis.</span>
+                  <span className="mt-1 text-xs text-slate-500">NIfTI (.nii or .nii.gz) up to 300 MB, or a complete DICOM series up to 200 MB.</span>
                 </label>
               </div>
             ) : (
@@ -488,7 +492,9 @@ export default function NewScreening() {
               <div className="space-y-3">
                 <p className="truncate text-sm font-semibold text-slate-900">{scanAnalysis.uploaded_filename}</p>
                 <ScanSummary scan={scanAnalysis} />
-                <p className="text-sm leading-relaxed text-slate-700">{scanAnalysis.explanation}</p>
+                {scanAnalysis.analysis_status !== 'ANALYSIS_COMPLETED' && (
+                  <p className="text-sm leading-relaxed text-slate-700">{scanAnalysis.explanation}</p>
+                )}
                 {unidentifiedVolume && (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span>Which type of scan did you upload?</span>
@@ -498,9 +504,10 @@ export default function NewScreening() {
                     ))}
                   </div>
                 )}
-                {(scanAnalysis.warnings.length > 0 || scanAnalysis.model_name || validationInfo?.errors.length) && (
+                {(scanAnalysis.analysis_status === 'ANALYSIS_COMPLETED' || scanAnalysis.warnings.length > 0 || scanAnalysis.model_name || validationInfo?.errors.length) && (
                   <details className="text-sm text-slate-600">
                     <summary className="cursor-pointer font-medium text-teal-800">Scan details</summary>
+                    {scanAnalysis.analysis_status === 'ANALYSIS_COMPLETED' && <p className="mt-2">{scanAnalysis.explanation}</p>}
                     {scanAnalysis.model_name && <p className="mt-2">{scanAnalysis.model_name} ({scanAnalysis.model_version})</p>}
                     {scanAnalysis.prediction_or_segmentation_result && <p>{scanAnalysis.prediction_or_segmentation_result}</p>}
                     {scanAnalysis.execution_location === 'hosted_gpu' && <p>Processed on the hosted GPU.</p>}

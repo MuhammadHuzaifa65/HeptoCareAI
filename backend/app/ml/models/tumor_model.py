@@ -156,13 +156,10 @@ def run_ct_tumor_segmentation(
             "and does NOT confirm malignancy."
         )
     else:
-        prediction_text = (
-            f"No focal hepatic lesion segmented in liver ROI ({liver_volume_ml:.1f} mL)"
-        )
+        prediction_text = "No liver lesion detected above the model threshold."
         explanation = (
-            f"3D SwinUNETR segmented {liver_volume_ml:.1f} mL total liver volume without focal "
-            "lesion voxels above model threshold. Per clinical safety guidelines, absence of segmented "
-            "lesions does not certify a healthy liver or rule out diffuse disease or small lesions."
+            f"SwinUNETR segmented {liver_volume_ml:.1f} mL of liver. No suspected lesion region "
+            "met the minimum size threshold. Small lesions or other liver disease may still be present."
         )
 
     return {

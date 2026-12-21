@@ -48,19 +48,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_BYTES = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-MAX_SERIES_BYTES = max(MAX_BYTES, 200 * 1024 * 1024)  # Up to 200 MB for complete multi-slice 3D series
+MAX_SERIES_BYTES = max(MAX_BYTES, 200 * 1024 * 1024)  # DICOM series
+MAX_NIFTI_BYTES = 300 * 1024 * 1024
+
+
+def _upload_limit(files: list[UploadFile], default: int) -> int:
+    if files and all((f.filename or "").lower().endswith((".nii", ".nii.gz")) for f in files):
+        return MAX_NIFTI_BYTES
+    return default
 
 
 async def _read_checked_files(files: list[UploadFile], max_total_bytes: int) -> list[tuple[str, bytes]]:
     if not files:
         raise HTTPException(status_code=400, detail="No files uploaded.")
+    max_total_bytes = _upload_limit(files, max_total_bytes)
+    limit_mb = max_total_bytes // (1024 * 1024)
+    # Starlette already knows multipart file sizes. Reject before copying to RAM.
+    if sum(f.size or 0 for f in files) > max_total_bytes:
+        raise HTTPException(413, f"Upload exceeds maximum allowed size ({limit_mb} MB).")
     collected: list[tuple[str, bytes]] = []
     total = 0
     for f in files:
         chunk = await f.read(max_total_bytes - total + 1)
         total += len(chunk)
         if total > max_total_bytes:
-            limit_mb = max_total_bytes // (1024 * 1024)
             raise HTTPException(
                 status_code=413,
                 detail=f"Upload exceeds maximum allowed size ({limit_mb} MB).",
@@ -115,16 +126,11 @@ async def upload_medical_file(
     modality: Optional[str] = Form(default=None),
     user_id: str = Depends(get_current_user_id),
 ):
-    data = await file.read()
-    if len(data) > MAX_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Maximum size is {settings.MAX_UPLOAD_SIZE_MB} MB.",
-        )
+    [(filename, data)] = await _read_checked_files([file], MAX_BYTES)
 
     return process_upload(
         data=data,
-        filename=file.filename or "unknown_file",
+        filename=filename,
         content_type=file.content_type or "application/octet-stream",
         user_id=user_id,
         requested_task=requested_task,

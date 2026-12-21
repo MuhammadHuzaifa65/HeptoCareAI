@@ -226,3 +226,15 @@ From the backend folder run `..\.venv-v8\Scripts\python.exe manage_admin.py` in 
 Publish a monthly plan with the amount, three-letter currency code and recipient details. Paid services require an approved, unexpired payment for the current account even if the plan has not been published. Usernames are unique regardless of capitalization. After publication, every active member has screening, upload, simulator and chat access. Expired members can still see their records and submit a renewal. Each approved payment grants a calendar month beginning at approval or the current expiry, whichever comes later. Month ends are clamped to the last available day. There is no automatic debit.
 
 Manually verify the receiving account, transaction reference and amount before approval. Reject invalid submissions. Blocking revokes existing user sessions and prevents new logins. The admin overview includes accounts, completed imaging analyses, screenings, file metadata and payment history. Receipt images are stored in SQLite. Health records and receipts are readable by anyone with database access. Use protected storage and backups. Keep this local research deployment private pending an appropriate privacy, security and clinical review.
+
+## CT upload limits and result checks
+
+The screening page accepts one 3D NIfTI file (`.nii` or `.nii.gz`) up to 300 MiB (314,572,800 bytes) or a complete DICOM series up to 200 MiB. The limit counts uploaded bytes. A compressed scan may need much more memory after decoding. An accepted upload does not guarantee that the host has enough memory for inference.
+
+A completed CT lesion analysis displays **No liver lesion detected** when no region reaches the model's threshold. A negative finding cannot establish that the liver is normal. Anatomy-only, unsupported and inconclusive scans have distinct messages. Clinical risk estimates are separate from imaging findings.
+
+Run these optional local checks from `backend` with the project environment active. Keep all source scans and reference labels outside the repository.
+
+- `python -m tests.check_large_nifti` streams a generated 300 MiB volume to a temporary loopback validation endpoint and tests rejection of one additional byte.
+- `python -m tests.check_lits_formats DATASET_ROOT 41 --infer dicom` compares voxel values and geometry across uncompressed NIfTI, gzip and reversed-order DICOM slices, then runs inference on the selected format. The script expects a 1 mm identity-affine signed 16-bit CT under `volume_pt*/volume-41.nii` and its mask under `segmentations/segmentation-41.nii`. Use `--infer nifti` or `--infer gzip` to test the other formats.
+- `uv run --with playwright python tests/browser_scan_summary.py` checks result text in Chrome using controlled responses after the frontend build.

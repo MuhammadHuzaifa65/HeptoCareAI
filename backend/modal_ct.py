@@ -33,7 +33,7 @@ def analyze_ct(file: UploadFile = File(...)):
     filename = file.filename or ""
     if filename not in ("scan.nii", "scan.nii.gz"):
         raise HTTPException(415, "Expected one de-identified NIfTI CT scan")
-    limit = 200 * 1024 * 1024
+    limit = 300 * 1024 * 1024
     data = file.file.read(limit + 1)
     if len(data) > limit:
         raise HTTPException(413, "CT exceeds the upload limit")
