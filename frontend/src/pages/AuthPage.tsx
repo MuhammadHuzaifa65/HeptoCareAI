@@ -172,7 +172,7 @@ export default function AuthPage() {
             email: data.email,
             user_metadata: { full_name: signUpForm.fullName, username: signUpForm.username, dob: signUpForm.dob },
           })
-          navigate(destination)
+          navigate('/dashboard', { replace: true })
         } else {
           setTab('signin')
         }

@@ -59,7 +59,7 @@ export default function App() {
             }
           >
             <Route path="payments" element={<Payments />} />
-            <Route index element={<Member><Dashboard /></Member>} />
+            <Route index element={<Dashboard />} />
             <Route path="screening/new" element={<Member><NewScreening /></Member>} />
             <Route path="screening/:id" element={<ScreeningResult />} />
             <Route path="history" element={<ScreeningHistory />} />

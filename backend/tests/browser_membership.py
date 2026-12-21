@@ -45,7 +45,7 @@ def exercise(browser, directory):
     with admin.expect_response("**/admin/plan") as resp:
         admin.get_by_text("Publish monthly plan").click()
     assert resp.value.ok
-    member.goto(base+"/auth?signup")
+    member.goto(base+"/auth?signup&next=%2Fdashboard%2Fscreening%2Fnew")
     for i,value in enumerate(["Sample User","sampleuser","sample@example.org","1991-01-01","Abcdef1!","Abcdef1!"]):
         member.locator("form input").nth(i).fill(value)
     for title in ("Terms of Service", "Privacy Policy"):
@@ -55,7 +55,13 @@ def exercise(browser, directory):
     member.get_by_text("Please accept the Terms",exact=False).wait_for()
     member.locator("input[type=checkbox]").check()
     member.get_by_text("Create Account",exact=True).click()
-    member.wait_for_url("**/dashboard/payments")
+    member.wait_for_url("**/dashboard")
+    for feature in ("New screening", "What-if simulator"):
+        member.get_by_role("button", name=feature, exact=True).click()
+        member.wait_for_url("**/dashboard/payments")
+        member.get_by_role("button", name="Open menu").click()
+        member.get_by_role("link", name="Dashboard", exact=True).click()
+        member.get_by_role("heading", name="Welcome back").wait_for()
     member.goto(base)
     member.get_by_text("Start screening").click()
     member.wait_for_url("**/dashboard/payments")
@@ -63,12 +69,16 @@ def exercise(browser, directory):
     member.locator("input[type=file]").set_input_files(str(Path(directory)/"test.png"))
     member.get_by_text("Submit for review").click()
     member.get_by_text("Your receipt is awaiting",exact=False).wait_for()
+    member.goto(base+"/dashboard/whatif")
+    member.wait_for_url("**/dashboard/payments")
     admin.get_by_text("Refresh",exact=True).click()
     admin.locator("summary").filter(has_text="pending").click()
     admin.get_by_text("View receipt").click()
     admin.get_by_alt_text("Payment receipt").wait_for()
     admin.get_by_text("Approve",exact=True).click()
     admin.locator("summary").filter(has_text="approved").wait_for()
+    member.goto(base+"/dashboard/whatif")
+    member.get_by_role("heading", name="What-If Simulator").wait_for()
     member.goto(base+"/dashboard/screening/new")
     member.get_by_role("heading",name="Upload a scan").first.wait_for()
     other = browser.new_page()
@@ -86,7 +96,8 @@ def exercise(browser, directory):
     assert resp.value.status == 409
     other.locator("form input").nth(1).fill("sampleuser2")
     submit.click()
-    other.wait_for_url("**/dashboard/payments")
+    other.wait_for_url("**/dashboard")
+    other.get_by_role("heading", name="Welcome back").wait_for()
     other.goto(base+"/dashboard/screening/new")
     other.wait_for_url("**/dashboard/payments")
     other.get_by_text("@sampleuser2",exact=True).wait_for()
