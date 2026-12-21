@@ -46,11 +46,16 @@ def exercise(browser, directory):
         admin.get_by_text("Publish monthly plan").click()
     assert resp.value.ok
     member.goto(base+"/auth?signup")
-    for i,value in enumerate(["Sample User","sampleuser","sample@example.org","1991-01-01","SamplePass123","SamplePass123"]):
+    for i,value in enumerate(["Sample User","sampleuser","sample@example.org","1991-01-01","Abcdef1!","Abcdef1!"]):
         member.locator("form input").nth(i).fill(value)
+    for title in ("Terms of Service", "Privacy Policy"):
+        member.get_by_role("button", name=title).click()
+        member.get_by_role("dialog", name=title).get_by_text("Close").click()
+    member.get_by_text("Create Account",exact=True).click()
+    member.get_by_text("Please accept the Terms",exact=False).wait_for()
     member.locator("input[type=checkbox]").check()
     member.get_by_text("Create Account",exact=True).click()
-    member.wait_for_url("**/dashboard")
+    member.wait_for_url("**/dashboard/payments")
     member.goto(base)
     member.get_by_text("Start screening").click()
     member.wait_for_url("**/dashboard/payments")
@@ -61,11 +66,30 @@ def exercise(browser, directory):
     admin.get_by_text("Refresh",exact=True).click()
     admin.locator("summary").filter(has_text="pending").click()
     admin.get_by_text("View receipt").click()
-    admin.locator("img").wait_for()
+    admin.get_by_alt_text("Payment receipt").wait_for()
     admin.get_by_text("Approve",exact=True).click()
     admin.locator("summary").filter(has_text="approved").wait_for()
     member.goto(base+"/dashboard/screening/new")
     member.get_by_role("heading",name="Upload a scan").first.wait_for()
+    other = browser.new_page()
+    other.goto(base+"/auth?signup")
+    for i,value in enumerate(["Sample User","SAMPLEUSER","other@example.org","1991-01-01","SamplePass123","SamplePass123"]):
+        other.locator("form input").nth(i).fill(value)
+    other.locator("input[type=checkbox]").check()
+    submit = other.get_by_text("Create Account",exact=True)
+    submit.click()
+    other.get_by_text("Include a special character",exact=False).wait_for()
+    for i in (4,5):
+        other.locator("form input").nth(i).fill("SamplePass123!")
+    with other.expect_response("**/auth/register") as resp:
+        submit.click()
+    assert resp.value.status == 409
+    other.locator("form input").nth(1).fill("sampleuser2")
+    submit.click()
+    other.wait_for_url("**/dashboard/payments")
+    other.goto(base+"/dashboard/screening/new")
+    other.wait_for_url("**/dashboard/payments")
+    other.get_by_text("@sampleuser2",exact=True).wait_for()
     admin.get_by_text("Block user",exact=True).first.click()
     admin.get_by_text("Unblock user",exact=True).first.wait_for()
     member.reload()

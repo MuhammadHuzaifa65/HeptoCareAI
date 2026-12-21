@@ -17,7 +17,6 @@ from fastapi.responses import FileResponse
 from app.core.config import settings
 from app.core.db import init_db, check_database
 from app.core.supabase_client import get_supabase
-from app.api.billing import bootstrap_admin_from_env
 from app.api.router import api_router
 from app.ml.model_loader import load_models, are_models_loaded
 
@@ -36,12 +35,6 @@ async def lifespan(app: FastAPI):
     logger.info("HepatoCare AI backend starting up...")
     init_db()
     logger.info("Local SQLite database initialized.")
-    if settings.ADMIN_USERNAME and settings.ADMIN_PASSWORD:
-        try:
-            if bootstrap_admin_from_env(settings.ADMIN_USERNAME, settings.ADMIN_PASSWORD.get_secret_value()):
-                logger.info("Administrator account configured from environment variables.")
-        except ValueError as exc:
-            logger.warning("ADMIN_USERNAME/ADMIN_PASSWORD ignored: %s", exc)
     models_ok = load_models()
     if models_ok:
         logger.info("ML models loaded successfully.")

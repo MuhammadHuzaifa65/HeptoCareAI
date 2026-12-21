@@ -103,9 +103,9 @@ def extract_all_features(volume, mask, spacing, resnet, densenet, efficientnet):
 
     radiomics = extract_liver_radiomics(volume, mask, spacing)
     slices = prepare_liver_slices(volume, mask)
-    resnet_features = resnet.predict(resnet_preprocess(slices.copy()), batch_size=8, verbose=0)
-    densenet_features = densenet.predict(densenet_preprocess(slices.copy()), batch_size=8, verbose=0)
-    efficientnet_features = efficientnet.predict(slices.copy(), batch_size=8, verbose=0)
+    resnet_features = resnet.predict(resnet_preprocess(slices.copy()), batch_size=1, verbose=0)
+    densenet_features = densenet.predict(densenet_preprocess(slices.copy()), batch_size=1, verbose=0)
+    efficientnet_features = efficientnet.predict(slices.copy(), batch_size=1, verbose=0)
     return {
         "radiomics": radiomics,
         "resnet": aggregate_deep_features(resnet_features),

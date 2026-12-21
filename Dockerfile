@@ -46,9 +46,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app/backend
 
 # Install CPU-only PyTorch first to avoid pulling multi-GB CUDA wheels on Railway
-COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.8.0" \
-    && pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements*.txt ./
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch==2.8.0+cpu" "torchvision==0.23.0+cpu" \
+    && pip install --no-cache-dir -r requirements.txt "torch==2.8.0+cpu" "torchvision==0.23.0+cpu" "scikit-learn==1.9.1" "numpy==2.1.3" "monai==1.5.1"
+
+# Private CLI builds include V8. Git-only builds omit the private export.
+ARG INCLUDE_V8=false
+ENV TF_ENABLE_ONEDNN_OPTS=0 MALLOC_ARENA_MAX=2 TF_NUM_INTRAOP_THREADS=1 TF_NUM_INTEROP_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+RUN if [ "$INCLUDE_V8" = true ]; then \
+      pip install --no-deps --target /opt/v8 scikit-learn==1.6.1 && \
+      pip install tensorflow-cpu==2.21.0 keras==3.13.2 catboost==1.2.10 nibabel==5.4.2 numpy==2.1.3; \
+    fi
 
 # Copy backend source and committed clinical model artifacts (MLP + RF + preprocessor)
 COPY backend/ ./
@@ -60,9 +68,13 @@ RUN if [ "$DOWNLOAD_PRETRAINED_MODELS" = "true" ]; then \
       python scripts/download_models.py && rm -rf /root/.cache/huggingface; \
     fi
 
+RUN if [ "$INCLUDE_V8" = true ]; then \
+      ln -s /data/hepatocare_v8 model_artifacts/hepatocare_v8; \
+    fi
+
 # Copy compiled React frontend into /app/frontend/dist (served by FastAPI)
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "if [ -n \"$V8_SKLEARN_PATH\" ]; then sha256sum -c v8.sha256 || exit 1; fi; exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

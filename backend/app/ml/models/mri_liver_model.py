@@ -18,6 +18,7 @@ import torch.nn as nn
 from dynamic_network_architectures.architectures.unet import PlainConvUNet
 from safetensors.torch import load_file
 
+from app.ml.inference.accelerator import inference_device, window_device, window_predictor
 from app.ml.inference.window_progress import ProgressCallback, run_sliding_window_with_progress
 from app.ml.model_registry import get_model_entry
 from app.ml.models.visualization import render_segmentation_overlay_b64
@@ -52,7 +53,7 @@ def load_mri_liver_model(device: Optional[torch.device] = None) -> tuple[Optiona
     if not entry.verify_checksum():
         return None, "Checksum verification failed for nnUNet_cirrmri600 safetensors checkpoint."
 
-    target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    target_device = device or inference_device()
     if _cached_model is not None and _cached_device == target_device:
         return _cached_model, None
 
@@ -74,7 +75,7 @@ def load_mri_liver_model(device: Optional[torch.device] = None) -> tuple[Optiona
         deep_supervision=True,
     )
 
-    raw_sd = load_file(str(entry.checkpoint_path), device=str(target_device))
+    raw_sd = load_file(str(entry.checkpoint_path), device=str(window_device(target_device)))
     state_dict = {k: v for k, v in raw_sd.items() if k != "__nnunet_checkpoint_state__"}
     missing, unexpected = unet.load_state_dict(state_dict, strict=False)
     non_alias_missing = [
@@ -96,7 +97,7 @@ def run_mri_liver_segmentation(
     progress_callback: ProgressCallback = None,
 ) -> dict[str, Any]:
     entry = get_model_entry(_MODEL_ID)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = inference_device()
     if progress_callback:
         progress_callback(0, 1, "Loading nnU-Net CirrMRI600+ weights...")
     model, err = load_mri_liver_model(device=device)
@@ -114,7 +115,7 @@ def run_mri_liver_segmentation(
     if progress_callback:
         progress_callback(0, 1, "Preprocessing MRI Z-score volume...")
     inp_zyx, target_spacing_xyz = preprocess_for_nnunet_cirrmri(loaded)
-    inp_zyx = inp_zyx.to(device)
+    inp_zyx = inp_zyx.to(window_device(device))
 
     overlap = 0.10 if device.type == "cpu" else 0.25
     with torch.inference_mode():
@@ -122,7 +123,7 @@ def run_mri_liver_segmentation(
             inp=inp_zyx,
             roi_size=(80, 160, 192),
             sw_batch_size=1,
-            predictor=model,
+            predictor=window_predictor(model, device),
             overlap=overlap,
             mode="gaussian",
             stage_label="Segmenting MRI liver anatomy (nnU-Net)",

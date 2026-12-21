@@ -134,6 +134,9 @@ def init_db():
                 currency TEXT NOT NULL, reference TEXT NOT NULL, receipt BLOB NOT NULL, digest TEXT NOT NULL,
                 status TEXT DEFAULT 'pending', created_at TEXT NOT NULL, reviewed_at TEXT, expires TEXT
             );
+            CREATE UNIQUE INDEX IF NOT EXISTS users_username_ci ON users(lower(trim(username)));
+            CREATE UNIQUE INDEX IF NOT EXISTS users_email_ci ON users(lower(trim(email)));
+            CREATE INDEX IF NOT EXISTS payment_access ON payments(user_id,status,expires);
             CREATE UNIQUE INDEX IF NOT EXISTS pending_user ON payments(user_id) WHERE status='pending';
             CREATE UNIQUE INDEX IF NOT EXISTS paid_reference ON payments(reference) WHERE status!='rejected';
             CREATE UNIQUE INDEX IF NOT EXISTS paid_image ON payments(digest) WHERE status!='rejected';
@@ -268,8 +271,11 @@ def db_upsert_profile(user_id: str, email: str, updates: dict) -> dict:
     conn = get_connection()
     now = datetime.now(timezone.utc).isoformat()
     try:
+        conn.execute("BEGIN IMMEDIATE")
         current = db_get_profile(user_id) or {"id": user_id, "email": email}
         current.update(updates)
+        if "username" in updates:
+            conn.execute("UPDATE users SET username=? WHERE id=?", (updates["username"], user_id))
         cursor = conn.cursor()
         cursor.execute(
             """

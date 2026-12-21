@@ -2,7 +2,10 @@
 
 import hashlib
 import io
+import json
 import logging
+import subprocess
+import sys
 import os
 import tempfile
 from importlib.metadata import PackageNotFoundError, version
@@ -29,6 +32,7 @@ _CLASSIFIER = "hepatocare_v8_model.pkl"
 # SHA-256 of the classifier shipped in HepatoCare_AI_V8_Complete.zip.
 _CLASSIFIER_HASH = "20301af44ad98e80f209583063e3872650bece4606071b2a30fc7492c9965c18"
 _EXTRACTORS = ("resnet50", "densenet121", "efficientnetb0")
+_ISOLATED_SKLEARN = os.getenv("V8_SKLEARN_PATH")
 _lock = Lock()
 _models = None
 
@@ -40,7 +44,9 @@ def model_status(verify_checksum: bool = False) -> dict:
     if downloaded and verify_checksum:
         checksum_verified = _classifier_matches((_MODEL_DIR / _CLASSIFIER).read_bytes())
     try:
-        runtime_available = version("scikit-learn") == "1.6.1" and all(
+        compatible = (Path(_ISOLATED_SKLEARN, "scikit_learn-1.6.1.dist-info").is_dir()
+                      if _ISOLATED_SKLEARN else version("scikit-learn") == "1.6.1")
+        runtime_available = compatible and all(
             find_spec(name) is not None for name in ("tensorflow", "catboost")
         )
     except PackageNotFoundError:
@@ -107,6 +113,24 @@ def _predict(bundle: dict, feature_groups: dict) -> tuple[float, float]:
     return score, threshold
 
 
+def _score(volume, mask, spacing):
+    from app.ml.preprocessing.hepatocare_v8 import extract_all_features
+
+    if not _ISOLATED_SKLEARN:
+        bundle, extractors = _load_models()
+        return _predict(bundle, extract_all_features(volume, mask, spacing, *extractors))
+
+    # Keep V8's training-time sklearn version separate from the clinical models.
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory)
+        np.savez(path / "input.npz", volume=volume, mask=mask, spacing=spacing)
+        env = dict(os.environ, PYTHONPATH=_ISOLATED_SKLEARN)
+        env.pop("V8_SKLEARN_PATH")
+        subprocess.run([sys.executable, "-m", "app.ml.models.hepatocare_v8", directory],
+                       env=env, check=True, timeout=600)
+        return json.loads((path / "output.json").read_text())
+
+
 def run_v8_analysis(
     loaded: LoadedVolume,
     filename: str,
@@ -136,7 +160,7 @@ def run_v8_analysis(
         return result
 
     try:
-        from app.ml.preprocessing.hepatocare_v8 import extract_all_features, load_liver_mask
+        from app.ml.preprocessing.hepatocare_v8 import load_liver_mask
 
         mask_filename, mask_data = liver_mask
         suffix = ".nii.gz" if mask_filename.lower().endswith(".nii.gz") else ".nii"
@@ -163,9 +187,7 @@ def run_v8_analysis(
 
     try:
         with _lock:
-            bundle, extractors = _load_models()
-            features = extract_all_features(loaded.volume, mask, loaded.spacing_mm, *extractors)
-            score, threshold = _predict(bundle, features)
+            score, threshold = _score(loaded.volume, mask, loaded.spacing_mm)
     except Exception:
         logger.exception("V8 model inference failed.")
         result.explanation = "The V8 classifier could not process this scan."
@@ -179,3 +201,9 @@ def run_v8_analysis(
     result.explanation = "V8 compared its uncalibrated lesion score with the threshold saved during training."
     result.findings = {"lesion_score": score, "decision_threshold": threshold}
     return result
+
+if __name__ == "__main__":
+    directory = Path(sys.argv[1])
+    with np.load(directory / "input.npz", allow_pickle=False) as data:
+        result = _score(data["volume"], data["mask"], tuple(data["spacing"]))
+    (directory / "output.json").write_text(json.dumps(result, allow_nan=False))

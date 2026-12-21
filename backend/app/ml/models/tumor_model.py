@@ -19,6 +19,7 @@ import torch
 from monai.networks.nets import SwinUNETR
 from scipy import ndimage
 
+from app.ml.inference.accelerator import inference_device, window_device, window_predictor
 from app.ml.inference.window_progress import ProgressCallback, run_sliding_window_with_progress
 from app.ml.model_registry import get_model_entry
 from app.ml.models.visualization import render_segmentation_overlay_b64
@@ -38,7 +39,7 @@ def load_ct_tumor_model(device: Optional[torch.device] = None) -> tuple[Optional
     if entry is None or not entry.is_downloaded():
         return None, "Pretrained checkpoint for LiTS SwinUNETR liver-tumor model is not downloaded."
 
-    target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    target_device = device or inference_device()
     if _cached_model is not None and _cached_device == target_device:
         return _cached_model, None
 
@@ -57,8 +58,13 @@ def load_ct_tumor_model(device: Optional[torch.device] = None) -> tuple[Optional
         spatial_dims=3,
         **options,
     )
-    state_dict = torch.load(entry.checkpoint_path, map_location=target_device, weights_only=True)
-    model.load_state_dict(state_dict, strict=True)
+    # File-backed CPU weights avoid a second resident checkpoint on small hosts.
+    mapped = target_device.type == "cpu"
+    state_dict = torch.load(
+        entry.checkpoint_path, map_location=window_device(target_device),
+        weights_only=True, mmap=mapped,
+    )
+    model.load_state_dict(state_dict, strict=True, assign=mapped)
     model.to(target_device)
     model.eval()
 
@@ -73,7 +79,7 @@ def run_ct_tumor_segmentation(
     progress_callback: ProgressCallback = None,
 ) -> dict[str, Any]:
     entry = get_model_entry(_MODEL_ID)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = inference_device()
     if progress_callback:
         progress_callback(0, 1, "Loading SwinUNETR LiTS weights...")
     model, err = load_ct_tumor_model(device=device)
@@ -91,15 +97,15 @@ def run_ct_tumor_segmentation(
     if progress_callback:
         progress_callback(0, 1, "Preprocessing CT Hounsfield Units & cropping body ROI...")
     prep_tensor = preprocess_for_swinunetr_lits(loaded)
-    inp = prep_tensor.as_tensor().unsqueeze(0).to(device)
+    inp = prep_tensor.as_tensor().unsqueeze(0).to(window_device(device))
 
     overlap = 0.08 if device.type == "cpu" else 0.25
     with torch.inference_mode():
         logits = run_sliding_window_with_progress(
             inp=inp,
             roi_size=(96, 96, 64),
-            sw_batch_size=1 if device.type == "cpu" else 2,
-            predictor=model,
+            sw_batch_size=2 if device.type == "cuda" else 1,
+            predictor=window_predictor(model, device),
             overlap=overlap,
             mode="gaussian",
             stage_label="Running SwinUNETR 3D inference",

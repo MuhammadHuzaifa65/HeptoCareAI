@@ -2,6 +2,7 @@ from pydantic import BaseModel, field_validator
 from typing import Optional
 from datetime import date
 import re
+import string
 
 EMAIL_REGEX = r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$"
 
@@ -35,6 +36,8 @@ class RegisterRequest(BaseModel):
             raise ValueError("Password must contain at least one uppercase letter")
         if not re.search(r"[0-9]", v):
             raise ValueError("Password must contain at least one number")
+        if not any(char in string.punctuation for char in v):
+            raise ValueError("Password must include a special character such as !, @ or #")
         return v
 
     @field_validator("confirm_password")
@@ -47,7 +50,7 @@ class RegisterRequest(BaseModel):
     @field_validator("username")
     @classmethod
     def validate_username(cls, v):
-        if not re.match(r"^[a-zA-Z0-9_]{3,30}$", v):
+        if not re.fullmatch(r"[a-zA-Z0-9_]{3,30}", v):
             raise ValueError("Username must be 3-30 chars, alphanumeric and underscores only")
         return v
 

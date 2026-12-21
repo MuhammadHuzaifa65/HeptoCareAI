@@ -1,11 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from datetime import date
 
 
 class ProfileUpdate(BaseModel):
     full_name: Optional[str] = None
-    username: Optional[str] = None
+    username: Optional[str] = Field(None, pattern=r"^[a-zA-Z0-9_]{3,30}$")
     date_of_birth: Optional[date] = None
 
 

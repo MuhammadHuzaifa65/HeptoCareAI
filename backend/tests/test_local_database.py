@@ -7,8 +7,8 @@ from app.core import db
 from app.main import app
 
 
-def test_local_restart_and_isolation():
-    account = dict(email="sqlite@example.org", password="TestOnly123")
+def test_local_restart_and_isolation(grant_membership):
+    account = dict(email="sqlite@example.org", password="TestOnly123!")
     with TestClient(app) as client:
         assert client.get("/health").json()["database"] == "sqlite"
         signup = client.post("/api/v1/auth/register", json={
@@ -16,6 +16,7 @@ def test_local_restart_and_isolation():
             "date_of_birth": "1990-01-01", "full_name": "Test User",
         })
         signup.raise_for_status()
+        grant_membership(signup.json()["id"])
         token = client.post("/api/v1/auth/login", json=account).json()["access_token"]
         client.headers["Authorization"] = f"Bearer {token}"
         client.put("/api/v1/profile/me", json={"full_name": "Updated User"}).raise_for_status()
@@ -47,7 +48,7 @@ def test_local_restart_and_isolation():
         assert client.post("/api/v1/auth/login", json={
             "email": "patient@hepatocare.ai", "password": "Password123",
         }).status_code == 401
-        second = dict(email="another@example.org", password="TestOnly123")
+        second = dict(email="another@example.org", password="TestOnly123!")
         client.post("/api/v1/auth/register", json={
             **second, "confirm_password": second["password"], "username": "seconduser",
             "date_of_birth": "1990-01-01", "full_name": "Second User",
@@ -61,5 +62,5 @@ def test_local_restart_and_isolation():
 
 def test_health_reports_unavailable_db(monkeypatch, tmp_path):
     with TestClient(app) as client:
-        monkeypatch.setattr(db, "DB_PATH", tmp_path / "missing" / "test.db")
+        monkeypatch.setattr(db, "DB_PATH", tmp_path)
         assert client.get("/health").status_code == 503

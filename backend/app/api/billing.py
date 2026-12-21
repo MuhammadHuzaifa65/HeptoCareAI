@@ -14,11 +14,10 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from fastapi.security import HTTPBearer
-from passlib.hash import pbkdf2_sha256
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field, SecretStr
 
-from app.api.access import get_current_user_id, now
+from app.api.access import get_current_user_id, membership_access, now
 from app.core.db import get_connection
 from app.core.security import verify_password
 from app.core.supabase_client import get_supabase
@@ -29,30 +28,6 @@ PAYMENT_FIELDS = "p.id,p.user_id,p.amount,p.currency,p.reference,p.status,p.crea
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def configure_admin(username: str, password: str) -> None:
-    clean_user = username.strip()
-    if len(clean_user) < 4 or len(password) < 15 or clean_user == password:
-        raise ValueError("Use a username of 4+ characters and a distinct password of 15+ characters.")
-    hasher = pbkdf2_sha256.using(rounds=600000)
-    with closing(get_connection()) as db, db:
-        db.execute(
-            "INSERT OR REPLACE INTO administrator(id,login_hash,password_hash) VALUES(1,?,?)",
-            (hasher.hash(clean_user), hasher.hash(password)),
-        )
-
-
-def bootstrap_admin_from_env(username: str | None, password: str | None) -> bool:
-    if not username or not password:
-        return False
-    clean_user = username.strip()
-    with closing(get_connection()) as db:
-        row = db.execute("SELECT login_hash, password_hash FROM administrator WHERE id=1").fetchone()
-    if row and verify_password(clean_user, row["login_hash"]) and verify_password(password, row["password_hash"]):
-        return True
-    configure_admin(clean_user, password)
-    return True
 
 
 def admin_session(auth=Depends(HTTPBearer(auto_error=False))):
@@ -74,10 +49,7 @@ def login(body: Login):
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM administrator").fetchone()
         if not row:
-            raise HTTPException(
-                403,
-                "Administrator not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD (15+ chars) in server environment variables, or run manage_admin.py on the server.",
-            )
+            raise HTTPException(403, "Run manage_admin.py on the server first.")
         if row["locked_until"] > time.time():
             raise HTTPException(429, "Too many attempts. Try again in 5 minutes.")
         name_ok = verify_password(body.username.get_secret_value().strip(), row["login_hash"])
@@ -125,10 +97,10 @@ def current_plan(db):
 def membership(uid: str = Depends(get_current_user_id)):
     with closing(get_connection()) as db:
         plan = current_plan(db)
-        row = db.execute("SELECT paid_until FROM users WHERE id=?", (uid,)).fetchone()
-        expiry = row[0] if row else None
+        account = membership_access(db, uid)
         history = db.execute(f"SELECT {PAYMENT_FIELDS} FROM payments p WHERE user_id=? ORDER BY created_at DESC", (uid,))
-        return {"plan": plan, "expires": expiry, "active": not plan or (expiry or "") > now().isoformat(),
+        return {"plan": plan, "expires": account["paid_until"], "active": bool(account["active"]),
+                "user_id": uid, "email": account["email"], "username": account["username"],
                 "payments": [dict(p) for p in history]}
 
 
@@ -159,6 +131,7 @@ def submit(file: UploadFile, revision: str = Form(), reference: str = Form(min_l
     with closing(get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         plan = current_plan(db)
+        membership_access(db, uid)
         if not plan or plan["revision"] != revision:
             raise HTTPException(409, "Refresh to check current payment details.")
         try:
@@ -179,7 +152,7 @@ def overview():
             (SELECT COUNT(*) FROM medical_files WHERE user_id=u.id) uploads
             FROM users u LEFT JOIN profiles p ON p.id=u.id WHERE u.id!='demo_patient_uuid_001'
             ORDER BY u.created_at DESC""").fetchall()
-        payments = db.execute(f"""SELECT {PAYMENT_FIELDS},u.email FROM payments p JOIN users u ON u.id=p.user_id
+        payments = db.execute(f"""SELECT {PAYMENT_FIELDS},u.email,u.username FROM payments p JOIN users u ON u.id=p.user_id
                                ORDER BY p.status='pending' DESC,p.created_at DESC""")
         return {"plan": current_plan(db), "users": [dict(u) for u in users], "payments": [dict(p) for p in payments]}
 
@@ -235,7 +208,8 @@ def review(pid: str, decision: Literal["approve", "reject"]):
         if decision == "approve":
             if row["blocked"]:
                 raise HTTPException(409, "Unblock this account before approving.")
-            start = max(stamp, datetime.fromisoformat(row["paid_until"])) if row["paid_until"] else stamp
+            account = membership_access(db, row["user_id"])
+            start = datetime.fromisoformat(row["paid_until"]) if account["active"] else stamp
             expiry = next_month(start).isoformat()
             db.execute("UPDATE users SET paid_until=? WHERE id=?", (expiry, row["user_id"]))
         db.execute("UPDATE payments SET status=?,reviewed_at=?,expires=? WHERE id=?",

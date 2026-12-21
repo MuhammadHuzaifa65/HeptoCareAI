@@ -101,7 +101,7 @@ export default function Admin() {
     <section className="admin-stats grid grid-cols-2 lg:grid-cols-5 gap-3">{Object.entries(totals).map(([label,count])=>
       <div className="panel" key={label}><span className="text-sm text-slate-600">{label}</span><p className="font-bold text-3xl text-teal-800">{count}</p></div>)}</section>
     <details className="panel" open={!plan}>
-      <summary>Monthly plan · {plan ? plan.currency+' '+plan.amount : 'Free access until published'}</summary>
+      <summary>Monthly plan · {plan ? plan.currency+' '+plan.amount : 'Publish to accept payments'}</summary>
       <form className="space-y-4" onSubmit={e=>{
         e.preventDefault()
         const body=Object.fromEntries(new FormData(e.currentTarget))
@@ -118,11 +118,11 @@ export default function Admin() {
       <section className="panel"><h2>Payment review</h2>
         <p className="text-sm">Check each transfer against the receiving account before approval. Screenshots can be altered.</p>
         {!payments.length && <p>No receipts yet.</p>}
-        {!!payments.length && !payments.some(p=>matches(p.email+' '+p.reference+' '+p.status)) && <p>No matching payments.</p>}
-        {payments.filter(p=>matches(p.email+' '+p.reference+' '+p.status)).map(p=>{
+        {!!payments.length && !payments.some(p=>matches(p.username+' '+p.email+' '+p.reference+' '+p.status)) && <p>No matching payments.</p>}
+        {payments.filter(p=>matches(p.username+' '+p.email+' '+p.reference+' '+p.status)).map(p=>{
           const user=users.find(u=>u.id===p.user_id)
           return <details key={p.id} className="border-t border-slate-200 pt-4 space-y-3 break-words">
-            <summary>{p.email} · {p.currency} {p.amount} <span className="payment-status" data-status={p.status}>{p.status}</span></summary>
+            <summary>@{p.username} · {p.email} · {p.currency} {p.amount} <span className="payment-status" data-status={p.status}>{p.status}</span></summary>
             <p className="text-sm text-slate-600">Reference <strong>{p.reference}</strong> · {date(p.created_at)}</p>
             {p.reviewed_at && <p className="text-sm text-slate-600">Reviewed {date(p.reviewed_at)}</p>}
             <Receipt id={p.id}/>

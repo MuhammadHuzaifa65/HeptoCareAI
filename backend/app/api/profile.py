@@ -5,6 +5,7 @@ PUT  /me      — update profile fields
 """
 
 import logging
+import sqlite3
 from fastapi import APIRouter, HTTPException, Depends
 
 from app.schemas.profile import ProfileUpdate, ProfileResponse
@@ -30,7 +31,10 @@ async def update_my_profile(
     user_id: str = Depends(get_current_user_id),
 ):
     updates = body.model_dump(exclude_none=True)
-    updated = update_profile(user_id=user_id, updates=updates)
+    try:
+        updated = update_profile(user_id=user_id, updates=updates)
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "That username is already taken.")
     if updated is None:
         raise HTTPException(status_code=503, detail="Could not update profile")
     return ProfileResponse(**updated)

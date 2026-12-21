@@ -16,6 +16,7 @@ import numpy as np
 import torch
 from monai.networks.nets import SegResNet
 
+from app.ml.inference.accelerator import inference_device, window_device, window_predictor
 from app.ml.inference.window_progress import ProgressCallback, run_sliding_window_with_progress
 from app.ml.model_registry import get_model_entry
 from app.ml.models.visualization import render_segmentation_overlay_b64
@@ -39,7 +40,7 @@ def load_ct_liver_model(device: Optional[torch.device] = None) -> tuple[Optional
     if not entry.verify_checksum():
         return None, "Checksum verification failed for MONAI wholeBody_ct_segmentation checkpoint."
 
-    target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    target_device = device or inference_device()
     if _cached_model is not None and _cached_device == target_device:
         return _cached_model, None
 
@@ -52,8 +53,13 @@ def load_ct_liver_model(device: Optional[torch.device] = None) -> tuple[Optional
         blocks_up=(1, 1, 1),
         dropout_prob=0.2,
     )
-    state_dict = torch.load(entry.checkpoint_path, map_location=target_device, weights_only=True)
-    model.load_state_dict(state_dict, strict=True)
+    # File-backed CPU weights avoid a second resident checkpoint on small hosts.
+    mapped = target_device.type == "cpu"
+    state_dict = torch.load(
+        entry.checkpoint_path, map_location=window_device(target_device),
+        weights_only=True, mmap=mapped,
+    )
+    model.load_state_dict(state_dict, strict=True, assign=mapped)
     model.to(target_device)
     model.eval()
 
@@ -68,7 +74,7 @@ def run_ct_liver_segmentation(
     progress_callback: ProgressCallback = None,
 ) -> dict[str, Any]:
     entry = get_model_entry(_MODEL_ID)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = inference_device()
     if progress_callback:
         progress_callback(0, 1, "Loading MONAI SegResNet weights...")
     model, err = load_ct_liver_model(device=device)
@@ -86,7 +92,7 @@ def run_ct_liver_segmentation(
     if progress_callback:
         progress_callback(0, 1, "Preprocessing CT Hounsfield Units (3.0 mm grid)...")
     prep_tensor, hu_resampled = preprocess_for_wholebody_ct(loaded)
-    inp = prep_tensor.as_tensor().unsqueeze(0).to(device)
+    inp = prep_tensor.as_tensor().unsqueeze(0).to(window_device(device))
 
     overlap = 0.10 if device.type == "cpu" else 0.25
     with torch.inference_mode():
@@ -94,7 +100,7 @@ def run_ct_liver_segmentation(
             inp=inp,
             roi_size=(96, 96, 96),
             sw_batch_size=1,
-            predictor=model,
+            predictor=window_predictor(model, device),
             overlap=overlap,
             mode="gaussian",
             padding_mode="replicate",

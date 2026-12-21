@@ -1,7 +1,7 @@
 import Brand from '../components/Brand'
 import liver from '../assets/liver.webp'
 import { BACKEND_URL as BASE } from '../lib/api'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Mail, Lock, User, Calendar, CheckCircle } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
@@ -34,16 +34,31 @@ function validateSignUp(form: SignUpForm) {
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(form.username)) errors.username = 'Username must be 3-30 characters (letters, numbers, underscores)'
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'Valid email is required'
   if (!form.dob) errors.dob = 'Date of birth is required'
-  if (form.password.length < 8) {
+  if (Array.from(form.password).length < 8) {
     errors.password = 'Password must be at least 8 characters'
   } else if (!/[A-Z]/.test(form.password)) {
     errors.password = 'Password must contain at least one uppercase letter (A-Z)'
   } else if (!/[0-9]/.test(form.password)) {
     errors.password = 'Password must contain at least one number (0-9)'
+  } else if (!/[!-/:-@[-`{-~]/.test(form.password)) {
+    errors.password = 'Include a special character such as !, @ or #'
   }
   if (form.password !== form.confirmPassword) errors.confirmPassword = 'Passwords do not match'
-  if (!form.terms) errors.terms = 'Please acknowledge how your records are used.'
+  if (!form.terms) errors.terms = 'Please accept the Terms of Service and Privacy Policy to continue.'
   return errors
+}
+
+function SignupPolicy({title, children}: {title: string; children: React.ReactNode}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  return <>
+    <button type="button" aria-haspopup="dialog" className="font-semibold text-teal-700 underline underline-offset-2"
+      onClick={() => dialog.current?.showModal()}>{title}</button>
+    <dialog ref={dialog} aria-label={title} className="m-auto w-[90%] max-w-md rounded-2xl p-6 text-slate-700 backdrop:bg-slate-950/40">
+      <h2 className="mb-4 text-xl font-bold">{title}</h2>
+      <div className="space-y-3 leading-relaxed">{children}</div>
+      <button type="button" className="primary compact mt-5" onClick={() => dialog.current?.close()}>Close</button>
+    </dialog>
+  </>
 }
 
 export default function AuthPage() {
@@ -269,7 +284,7 @@ export default function AuthPage() {
                   leftIcon={<User className="w-4 h-4" />}
                   value={signUpForm.fullName} onChange={e => setSignUpForm(f => ({ ...f, fullName: e.target.value }))}
                   error={signUpErrors.fullName} />
-                <Input label="Username" type="text" placeholder="johndoe123"
+                <Input label="Username" type="text" placeholder="johndoe123" helperText="Choose a unique username. Capitalization does not make it different."
                   leftIcon={<User className="w-4 h-4" />}
                   value={signUpForm.username} onChange={e => setSignUpForm(f => ({ ...f, username: e.target.value }))}
                   error={signUpErrors.username} />
@@ -281,7 +296,7 @@ export default function AuthPage() {
                   leftIcon={<Calendar className="w-4 h-4" />}
                   value={signUpForm.dob} onChange={e => setSignUpForm(f => ({ ...f, dob: e.target.value }))}
                   error={signUpErrors.dob} />
-                <Input label="Password" type={showPass ? 'text' : 'password'} placeholder="Min 8 chars, 1 uppercase, 1 number"
+                <Input label="Password" type={showPass ? 'text' : 'password'} placeholder="Create a password" helperText="Use 8 or more characters with an uppercase letter, a number and a special character such as !, @ or #."
                   leftIcon={<Lock className="w-4 h-4" />}
                   rightIcon={<button type="button" aria-label={showPass ? "Hide password" : "Show password"} onClick={() => setShowPass(s => !s)}>{showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>}
                   value={signUpForm.password} onChange={e => setSignUpForm(f => ({ ...f, password: e.target.value }))}
@@ -291,10 +306,24 @@ export default function AuthPage() {
                   rightIcon={<button type="button" aria-label="Toggle password confirmation" onClick={() => setShowConfirmPass(s => !s)}>{showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>}
                   value={signUpForm.confirmPassword} onChange={e => setSignUpForm(f => ({ ...f, confirmPassword: e.target.value }))}
                   error={signUpErrors.confirmPassword} />
-                <label className="flex items-start gap-2 text-sm text-slate-600">
-                  <input type="checkbox" checked={signUpForm.terms} onChange={e => setSignUpForm(f => ({ ...f, terms: e.target.checked }))} className="rounded mt-0.5" />
-                  I understand this is a research tool. Authorized administrators can view my profile, screening results and payment receipts.
-                </label>
+                <div className="flex items-start gap-2 text-sm text-slate-600">
+                  <input id="signup-consent" type="checkbox" aria-label="I accept the Terms of Service and Privacy Policy"
+                    checked={signUpForm.terms} onChange={e => setSignUpForm(f => ({ ...f, terms: e.target.checked }))}
+                    className="rounded mt-0.5 size-4 shrink-0 accent-teal-700" />
+                  <div>
+                    <label htmlFor="signup-consent">I accept the </label>
+                    <SignupPolicy title="Terms of Service">
+                      <p>HepatoCare AI is a research tool. Review results with a qualified clinician before making health decisions.</p>
+                      <p>Use your own account, keep your password private and upload only records you have permission to share.</p>
+                      <p>Paid services require an approved payment. Each approval adds one calendar month of access. Renewals are manual.</p>
+                    </SignupPolicy>{' and '}
+                    <SignupPolicy title="Privacy Policy">
+                      <p>We store your account details, profile, screening responses, scan results and payment records to provide services and manage your membership.</p>
+                      <p>Authorized administrators can view your profile, screening results and payment receipts. Hide unrelated personal details on receipts.</p>
+                      <p>Optional external processing can send an image or scan to a hosted service when you consent. Only share de-identified files for those features.</p>
+                    </SignupPolicy>.
+                  </div>
+                </div>
                 {signUpErrors.terms && <p className="text-xs text-red-600">{signUpErrors.terms}</p>}
                 <Button type="submit" fullWidth loading={loading}>Create Account</Button>
 

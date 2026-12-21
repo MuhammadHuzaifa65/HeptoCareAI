@@ -360,7 +360,7 @@ def test_same_scan_reuses_job_and_decodes_once(monkeypatch):
 
 
 @pytest.mark.skipif(os.getenv("RUN_SCAN_MODELS") != "1", reason="Requires installed imaging checkpoints")
-def test_auto_models_real_uploads(tmp_path, monkeypatch, auth_headers):
+def test_auto_models_real_uploads(tmp_path, monkeypatch, auth_headers, grant_membership):
     import gzip
     from app.core import db
     from app.ml.models.hepatocare_v8 import model_status
@@ -369,6 +369,7 @@ def test_auto_models_real_uploads(tmp_path, monkeypatch, auth_headers):
     monkeypatch.setattr("app.api.access.get_supabase", lambda: None)
     db.init_db()
     db.db_create_user("user_alpha","alpha@example.org","","Test","alpha","1990-01-01")
+    grant_membership("user_alpha")
     client = TestClient(app, headers=auth_headers)
     root = "/api/v1/uploads"
 

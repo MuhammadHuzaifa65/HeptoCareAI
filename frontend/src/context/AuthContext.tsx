@@ -38,6 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    // Keep the in-memory user and the shared API token in sync across tabs.
+    if (isSupabaseConfigured) return
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key === 'hepatocare_access_token') window.location.reload()
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [])
+
+  useEffect(() => {
     // Mode 1: Supabase
     if (isSupabaseConfigured) {
       supabase.auth.getSession().then(({ data: { session } }) => {

@@ -30,9 +30,23 @@ def get_current_user_id(credentials: HTTPAuthorizationCredentials = Depends(HTTP
     return user["id"]
 
 
+def membership_access(db, user_id: str):
+    # The immutable account ID owns the receipt. Never match by display name.
+    account = db.execute("""
+        SELECT u.email, u.username, u.paid_until,
+               EXISTS(SELECT 1 FROM payments p WHERE p.user_id=u.id
+                      AND p.status='approved' AND p.expires=u.paid_until
+                      AND julianday(p.expires)>julianday(?)) AS active
+        FROM users u JOIN profiles f ON f.id=u.id
+          AND lower(f.email)=lower(u.email) AND lower(f.username)=lower(u.username)
+        WHERE u.id=? AND u.blocked=0
+    """, (now().isoformat(), user_id)).fetchone()
+    if not account:
+        raise HTTPException(403, "Unable to verify the account email and username. Contact the administrator.")
+    return account
+
+
 def require_subscription(user_id: str = Depends(get_current_user_id)):
     with closing(get_connection()) as db:
-        if db.execute("SELECT 1 FROM monthly_plan").fetchone():
-            if not db.execute("SELECT 1 FROM users WHERE id=? AND blocked=0 AND paid_until>?",
-                              (user_id, now().isoformat())).fetchone():
-                raise HTTPException(402, "A current monthly membership is required. Open Payments.")
+        if not membership_access(db, user_id)["active"]:
+            raise HTTPException(402, "A current monthly membership is required. Open Payments.")

@@ -14,6 +14,17 @@ HepatoCare AI is an educational and academic screening-support tool. It is **not
 
 ---
 
+## Google Colab GPU and TPU batches
+
+1. From the repository root, run `python backend/scripts/build_colab.py` to package the current imaging code into `dist/HepatoCare.ipynb`. Rebuild after changing the code.
+2. Upload that notebook in [Colab](https://colab.research.google.com/). Choose **Runtime → Change runtime type** and select a GPU or TPU. Match the accelerator in the first cell. GPU is the default. TPU uses experimental PyTorch/XLA inference on one device.
+3. Put only approved, de-identified research scans in a private Google Drive folder such as `My Drive/HepatoCare/CT`. Use one modality per folder and one 3D NIfTI file per scan. Include T1 or T2 in MRI filenames. Results can include filenames and image overlays.
+4. Select CT lesion segmentation (`liver_tumors`), CT anatomy (`liver_segmentation`) or MRI anatomy (`mri_liver_segmentation`). Set the folder relative to My Drive, run all cells and authorize Drive access.
+
+The notebook processes the batch once and writes JSON under `results/<task>/` in the input folder. After a disconnect or [Colab usage limit](https://research.google.com/colaboratory/faq.html), select an available runtime and rerun all cells. Completed and inconclusive results with unchanged filenames, scan bytes and model checksums are skipped. Delete a result to force reprocessing. Interrupted scans restart from the beginning.
+
+This interactive workflow leaves the web app's existing local and hosted inference routes unchanged. It does not automatically switch runtimes or send web uploads to Drive.
+
 ## 🌟 Key Features
 
 1. **Direct startup**
@@ -212,6 +223,6 @@ Academic and Research Use Only — HepatoCare AI Project.
 
 From the backend folder run `..\.venv-v8\Scripts\python.exe manage_admin.py` in a private terminal. Both fields are hidden. This creates the single administrator or replaces its credentials and invalidates the previous session. Keep filesystem access restricted to trusted operators. Open `/admin` to sign in. Refreshing the browser requires signing in again.
 
-Publish a monthly plan with the amount, three-letter currency code and recipient details. Before publication, services are available to signed-in users for free. After publication, every active member has screening, upload, simulator and chat access. Expired members can still see their records and submit a renewal. Each approved payment grants a calendar month beginning at approval or the current expiry, whichever comes later. Month ends are clamped to the last available day. There is no automatic debit.
+Publish a monthly plan with the amount, three-letter currency code and recipient details. Paid services require an approved, unexpired payment for the current account even if the plan has not been published. Usernames are unique regardless of capitalization. After publication, every active member has screening, upload, simulator and chat access. Expired members can still see their records and submit a renewal. Each approved payment grants a calendar month beginning at approval or the current expiry, whichever comes later. Month ends are clamped to the last available day. There is no automatic debit.
 
 Manually verify the receiving account, transaction reference and amount before approval. Reject invalid submissions. Blocking revokes existing user sessions and prevents new logins. The admin overview includes accounts, completed imaging analyses, screenings, file metadata and payment history. Receipt images are stored in SQLite. Health records and receipts are readable by anyone with database access. Use protected storage and backups. Keep this local research deployment private pending an appropriate privacy, security and clinical review.
