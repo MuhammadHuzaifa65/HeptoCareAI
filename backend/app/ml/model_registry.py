@@ -9,11 +9,17 @@ fabricates diagnoses or runs unvalidated synthetic classifiers.
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any, Optional
 
-PRETRAINED_DIR = Path(__file__).parent.parent.parent / "model_artifacts" / "pretrained"
+PRETRAINED_DIR = Path(
+    os.environ.get(
+        "PRETRAINED_MODELS_DIR",
+        str(Path(__file__).parent.parent.parent / "model_artifacts" / "pretrained"),
+    )
+)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,38 @@
+# Git & local environments
+.git
+.gitignore
+.venv
+.venv*
+venv
+env
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
+.pytest_cache
+backend/.pytest_cache
+
+# Node / frontend build artifacts (rebuilt in Stage 1)
+node_modules
+frontend/node_modules
+frontend/dist
+
+# Local databases, logs, and secrets
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.env
+backend/.env
+frontend/.env
+backend/.env.local
+frontend/.env.local
+
+# Pretrained weights are downloaded & SHA-256 verified inside the Docker build
+backend/model_artifacts/pretrained
+backend/model_artifacts/hepatocare_v8
+
+# Local docs / test assets not needed in container image
+.vscode
+.idea
+*.zip

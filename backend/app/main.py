@@ -4,6 +4,7 @@ Serves both the REST API (/api/v1) and the compiled React frontend UI.
 """
 
 import logging
+import os
 import sqlite3
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -63,10 +64,23 @@ app = FastAPI(
 )
 
 # Compression + CORS
+_cors_origins = [
+    settings.FRONTEND_URL,
+    settings.BACKEND_URL,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+]
+_railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+if _railway_domain:
+    _cors_origins.append(f"https://{_railway_domain}")
+_cors_origins = list(dict.fromkeys(o for o in _cors_origins if o))
+
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL, "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
