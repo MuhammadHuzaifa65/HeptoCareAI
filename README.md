@@ -131,10 +131,11 @@ npm run build
 For standalone Vite dev mode, run `npm run dev` (`http://localhost:5173`). In integrated mode, FastAPI serves `frontend/dist/` directly at `http://127.0.0.1:8000`.
 
 ### 4. Backend Setup & Pretrained Model Download
-Use Python 3.11 or 3.12 (`.venv-v8` if running the experimental V8 TensorFlow/CatBoost bundle):
-```bash
+Use Python 3.11 or 3.12 with uv and an existing `.venv-v8` environment on Windows.
+```powershell
 cd backend
-..\.venv-v8\Scripts\python.exe -m pip install -r requirements-v8.txt
+uv pip install --python ..\.venv-v8\Scripts\python.exe -r requirements-v8.txt
+uv pip install --python ..\.venv-v8\Scripts\python.exe --no-deps --target ..\.venv-v8\v8-sklearn scikit-learn==1.6.1
 ..\.venv-v8\Scripts\python.exe scripts/download_models.py
 ..\.venv-v8\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
@@ -175,12 +176,15 @@ In `backend/.env`, set `CT_GPU_ENDPOINT` to the authenticated HTTPS endpoint, `C
 
 ### HepatoCare V8 CT lesion classification
 
-Use Python 3.11 or 3.12 in a virtual environment. From `backend`, install the V8 runtime and start the server with that interpreter.
+In Bash, activate your Python 3.11 or 3.12 virtual environment and run these commands from `backend`. Windows users can use the PowerShell commands in step 4.
 
 ```bash
 python -m pip install -r requirements-v8.txt
+python -m pip install --no-deps --target "${VIRTUAL_ENV:?Activate your virtual environment}/v8-sklearn" scikit-learn==1.6.1
 python -m uvicorn app.main:app --port 8000
 ```
+
+The clinical models use scikit-learn 1.9.1. The V8 worker automatically uses 1.6.1 from the virtual environment’s `v8-sklearn` directory. Set `V8_SKLEARN_PATH` to override this path. Restart the backend after installation.
 
 Place `hepatocare_v8_model.pkl`, `hepatocare_resnet50.keras`, `hepatocare_densenet121.keras`, and `hepatocare_efficientnetb0.keras` from `HepatoCare_AI_V8_Complete.zip` in `backend/model_artifacts/hepatocare_v8/`.
 
