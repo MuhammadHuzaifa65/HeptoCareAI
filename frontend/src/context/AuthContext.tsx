@@ -1,41 +1,13 @@
+import { AuthContext, LocalUser } from '../hooks/useAuth'
 import { BACKEND_URL } from '../lib/api'
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { useEffect, useState, ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-
-export interface LocalUser {
-  id: string
-  email: string
-  created_at?: string
-  user_metadata?: {
-    full_name?: string
-    username?: string
-    dob?: string
-  }
-}
-
-interface AuthContextType {
-  session: Session | { access_token: string } | null
-  user: User | LocalUser | null
-  loading: boolean
-  signOut: () => Promise<void>
-  isConfigured: boolean
-  setLocalAuth: (token: string, user: LocalUser) => void
-}
-
-const AuthContext = createContext<AuthContextType>({
-  session: null,
-  user: null,
-  loading: true,
-  signOut: async () => {},
-  isConfigured: false,
-  setLocalAuth: () => {},
-})
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | { access_token: string } | null>(null)
   const [user, setUser] = useState<User | LocalUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => isSupabaseConfigured || Boolean(localStorage.getItem('hepatocare_access_token')))
 
   useEffect(() => {
     // Keep the in-memory user and the shared API token in sync across tabs.
@@ -66,10 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // Mode 2: Local standalone mode
     const storedToken = localStorage.getItem('hepatocare_access_token')
-    if (!storedToken) {
-      setLoading(false)
-      return
-    }
+    if (!storedToken) return
     let cancelled = false
     fetch(BACKEND_URL + '/api/v1/auth/me', { headers: {Authorization: 'Bearer ' + storedToken} })
       .then(async response => {
@@ -119,8 +88,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuthContext() {
-  return useContext(AuthContext)
 }

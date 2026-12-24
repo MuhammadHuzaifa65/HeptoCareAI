@@ -32,11 +32,11 @@ const FIELD_CONFIG = [
   { key: 'diabetes', label: 'Diabetes', type: 'toggle' },
   { key: 'hypertension', label: 'Hypertension', type: 'toggle' },
   { key: 'genetic_risk', label: 'Genetic Risk', type: 'select', options: ['Low', 'Medium', 'High'] },
-  { key: 'smoking_status', label: 'Smoking Status', type: 'select', options: ['Never', 'Former', 'Current'] },
+  { key: 'smoking', label: 'Smoking Status', type: 'select', options: ['Never', 'Former', 'Current'] },
   { key: 'gender', label: 'Gender', type: 'select', options: ['Male', 'Female'] },
 ]
 
-function displayValue(key: string, val: unknown) {
+function displayValue(val: unknown) {
   if (val === undefined || val === null) return '—'
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
   return String(val)
@@ -57,57 +57,45 @@ export default function WhatIfSimulator() {
   const { session } = useAuth()
   const [screenings, setScreenings] = useState<ScreeningRecord[]>([])
   const [loadingScreenings, setLoadingScreenings] = useState(true)
-  const [selectedId, setSelectedId] = useState<string>('')
-  const [baseline, setBaseline] = useState<ScreeningRecord | null>(null)
-  const [modified, setModified] = useState<Record<string, unknown>>({})
-  const [originalResult, setOriginalResult] = useState<WhatIfResult | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [selectedId, setSelectedId] = useState('')
+  const baseline = screenings.find(s => s.id === selectedId) ?? screenings[0]
+  const [changes, setChanges] = useState<Record<string, unknown>>({})
+  const modified = { ...baseline?.inputs, ...changes }
   const [scenarioResult, setScenarioResult] = useState<WhatIfResult | null>(null)
   const [running, setRunning] = useState(false)
 
   useEffect(() => {
-    const fetch_ = async () => {
-      setLoadingScreenings(true)
+    const controller = new AbortController()
+    const load = async () => {
       try {
         const headers: HeadersInit = {}
-        if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`
-        const res = await fetch(`${BASE}/api/v1/screening/history?limit=20`, { headers })
-        if (res.ok) {
-          const data = await res.json()
-          const list: ScreeningRecord[] = Array.isArray(data) ? data : data.records || []
-          setScreenings(list)
-          if (list.length > 0) setSelectedId(list[0].id)
-        }
+        if (session?.access_token) headers.Authorization = 'Bearer ' + session.access_token
+        const res = await fetch(BASE + '/api/v1/screening/history?page_size=20', { headers, signal: controller.signal })
+        if (!res.ok) throw new Error()
+        const records: ScreeningRecord[] = await res.json()
+        setScreenings(records.map(record => {
+          const inputs = record.inputs ?? record.input_data ?? {}
+          return {
+            ...record,
+            inputs: { ...inputs, smoking: inputs.smoking ?? inputs.smoking_status },
+            result_label: record.result_label || record.result?.result_label,
+          }
+        }))
+        setLoadFailed(false)
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true)
       } finally {
-        setLoadingScreenings(false)
+        if (!controller.signal.aborted) setLoadingScreenings(false)
       }
     }
-    fetch_()
+    void load()
+    return () => controller.abort()
   }, [session])
 
-  useEffect(() => {
-    if (!selectedId) return
-    const rec = screenings.find(s => s.id === selectedId)
-    if (rec) {
-      const rawInputs = rec.inputs || rec.input_data || {}
-      const smokingVal = rawInputs.smoking || rawInputs.smoking_status || 'Never'
-      const normalizedInputs: Record<string, unknown> = {
-        ...rawInputs,
-        smoking: smokingVal,
-        smoking_status: smokingVal,
-      }
-      const label = rec.result_label || rec.result?.result_label || 'Completed'
-      setBaseline({ ...rec, inputs: normalizedInputs, result_label: label })
-      setModified({ ...normalizedInputs })
-      setOriginalResult({ result_label: label })
-      setScenarioResult(null)
-    }
-  }, [selectedId, screenings])
-
   const handleReset = () => {
-    if (baseline && baseline.inputs) {
-      setModified({ ...baseline.inputs })
-      setScenarioResult(null)
-    }
+    setChanges({})
+    setScenarioResult(null)
   }
 
   const handleRunScenario = async () => {
@@ -117,33 +105,18 @@ export default function WhatIfSimulator() {
       const headers: HeadersInit = { 'Content-Type': 'application/json' }
       if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`
 
-      const baseIn = baseline.inputs || {}
-      const smokingVal = String(modified.smoking || modified.smoking_status || baseIn.smoking || baseIn.smoking_status || 'Never')
-
-      const payload = {
-        age: Number(modified.age ?? baseIn.age ?? 45),
-        gender: String(modified.gender ?? baseIn.gender ?? 'Male'),
-        bmi: Number(modified.bmi ?? baseIn.bmi ?? 24.5),
-        alcohol_consumption: Number(modified.alcohol_consumption ?? baseIn.alcohol_consumption ?? 0),
-        smoking: smokingVal,
-        genetic_risk: String(modified.genetic_risk ?? baseIn.genetic_risk ?? 'Low'),
-        physical_activity: Number(modified.physical_activity ?? baseIn.physical_activity ?? 3.0),
-        diabetes: Boolean(modified.diabetes ?? baseIn.diabetes ?? false),
-        hypertension: Boolean(modified.hypertension ?? baseIn.hypertension ?? false),
-        liver_function_test: Number(modified.liver_function_test ?? baseIn.liver_function_test ?? 22.0),
-      }
-
-      const res = await fetch(`${BASE}/api/v1/screening/predict`, {
+      const payload = Object.fromEntries(FIELD_CONFIG.map(({ key }) => [key, modified[key]]))
+      const res = await fetch(BASE + '/api/v1/whatif/', {
         method: 'POST',
         headers,
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ baseline_record_id: baseline.id, modified_inputs: payload }),
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        throw new Error(err.detail || 'Prediction failed')
+        throw new Error(typeof err.detail === 'string' ? err.detail : 'Check the scenario values and try again.')
       }
       const data = await res.json()
-      setScenarioResult({ result_label: data.result_label, confidence: data.confidence })
+      setScenarioResult(data.scenario)
       toast.success('What-If scenario updated!')
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Scenario failed')
@@ -152,7 +125,13 @@ export default function WhatIfSimulator() {
     }
   }
 
-  const up = (key: string, val: unknown) => setModified(m => ({ ...m, [key]: val }))
+  const up = (key: string, val: unknown) => {
+    if (running) return
+    setChanges(m => ({ ...m, [key]: val }))
+    setScenarioResult(null)
+  }
+
+  if (loadFailed) return <p role="alert">Could not load screening history. Please reload to try again.</p>
 
   if (loadingScreenings) return <div className="flex justify-center items-center h-64"><LoadingSpinner size="lg" /></div>
 
@@ -178,7 +157,7 @@ export default function WhatIfSimulator() {
           {/* Baseline selector */}
           <div className="mb-6">
             <label className="block text-sm font-medium text-slate-700 mb-1">Select baseline screening</label>
-            <select value={selectedId} onChange={e => setSelectedId(e.target.value)}
+            <select disabled={running} value={baseline.id} onChange={e => { setSelectedId(e.target.value); handleReset() }}
               className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full max-w-sm">
               {screenings.map(s => (
                 <option key={s.id} value={s.id}>
@@ -200,16 +179,16 @@ export default function WhatIfSimulator() {
                     return (
                       <div key={f.key} className="flex justify-between items-center py-1.5 border-b border-slate-100">
                         <span className="text-sm text-slate-500">{f.label}</span>
-                        <span className="text-sm font-medium text-slate-800">{displayValue(f.key, val)} {(f as {unit?: string}).unit || ''}</span>
+                        <span className="text-sm font-medium text-slate-800">{displayValue(val)} {(f as {unit?: string}).unit || ''}</span>
                       </div>
                     )
                   })}
                 </div>
-                {originalResult && (
+                {baseline.result_label && (
                   <div className="mt-4 pt-4 border-t border-slate-200">
                     <p className="text-xs text-slate-500 mb-1">Original Result</p>
-                    <Badge color={originalResult.result_label === 'High Risk' ? 'danger' : originalResult.result_label === 'Medium Risk' ? 'warning' : 'success'}>
-                      {originalResult.result_label}
+                    <Badge color={baseline.result_label === 'High Risk' ? 'danger' : baseline.result_label === 'Medium Risk' ? 'warning' : 'success'}>
+                      {baseline.result_label}
                     </Badge>
                   </div>
                 )}
@@ -278,7 +257,7 @@ export default function WhatIfSimulator() {
             <Button onClick={handleRunScenario} loading={running} variant="primary">
               <FlaskConical className="w-4 h-4" /> Run Scenario
             </Button>
-            <Button onClick={handleReset} variant="outline">Reset</Button>
+            <Button disabled={running} onClick={handleReset} variant="outline">Reset</Button>
           </div>
 
           <p className="text-xs text-slate-400 mt-4 italic">

@@ -1,6 +1,6 @@
 import { BACKEND_URL as BASE } from '../lib/api'
 import { useState, useRef, useEffect } from 'react'
-import { Send, Bot, User, Trash2, AlertCircle, Info, Sparkles } from 'lucide-react'
+import { Send, Bot, User, Trash2, Info, Sparkles } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import Button from '../components/ui/Button'
 import toast from 'react-hot-toast'
@@ -24,7 +24,7 @@ const SUGGESTED_QUESTIONS = [
 
 export default function LiverHealthChatbot() {
   const { session } = useAuth()
-  const [messages, setMessages] = useState<Message[]>([
+  const [messages, setMessages] = useState<Message[]>(() => [
     {
       id: 'welcome',
       sender: 'bot',
@@ -34,7 +34,6 @@ export default function LiverHealthChatbot() {
   ])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [serviceAvailable, setServiceAvailable] = useState<boolean | null>(null)
   const [sessionId] = useState(() => 'sess_' + Math.random().toString(36).substring(2, 9))
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -78,7 +77,6 @@ export default function LiverHealthChatbot() {
       }
 
       const data = await res.json()
-      setServiceAvailable(data.service_available ?? true)
 
       const botMsg: Message = {
         id: 'b_' + Date.now(),

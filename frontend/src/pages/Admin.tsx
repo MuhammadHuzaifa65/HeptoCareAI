@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { BACKEND_URL } from '../lib/api'
-import { Plan, Payment, date, errorText } from './Payments'
+import { Plan, Payment, date, errorText } from '../lib/billing'
 
 interface Account {
   id:string; email:string; username:string; full_name:string; date_of_birth:string
@@ -38,6 +38,7 @@ function Receipt({id}:{id:string}) {
 }
 
 export default function Admin() {
+  const [asOf,setAsOf] = useState(() => Date.now())
   const expires = useRef(0)
   const [data,set] = useState<Overview>()
   const [filter,search] = useState('')
@@ -65,6 +66,7 @@ export default function Admin() {
     try{
       if(action) await action()
       set((await admin.get('/overview')).data)
+      setAsOf(Date.now())
     }catch(e){toast.error(errorText(e))}finally{wait(false)}
   }
   const header = <Brand/>
@@ -87,7 +89,7 @@ export default function Admin() {
     </form>
   </main>
   const {users,payments,plan} = data
-  const totals = {Users:users.length, 'Active memberships':users.filter(u=>!u.blocked && Date.parse(u.paid_until)>Date.now()).length,
+  const totals = {Users:users.length, 'Active memberships':users.filter(u=>!u.blocked && Date.parse(u.paid_until)>asOf).length,
     'Completed scans':users.reduce((n,u)=>n+u.scans,0), Screenings:users.reduce((n,u)=>n+u.screenings,0),
     'Awaiting review':payments.filter(p=>p.status==='pending').length}
   const matches = (value:string)=>value.toLowerCase().includes(filter.toLowerCase())

@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Mail, Lock, User, Calendar, CheckCircle } from 'lucide-react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { useAuthContext } from '../context/AuthContext'
+import { useAuth } from '../hooks/useAuth'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import toast from 'react-hot-toast'
@@ -65,7 +65,7 @@ export default function AuthPage() {
   const navigate = useNavigate()
   const next = new URLSearchParams(location.search).get("next")
   const destination = next && /^\/dashboard[\w/-]*$/.test(next) ? next : "/dashboard"
-  const { setLocalAuth } = useAuthContext()
+  const { setLocalAuth } = useAuth()
   const [tab, setTab] = useState<Tab>(location.search.includes('signup') ? 'signup' : 'signin')
   const [loading, setLoading] = useState(false)
   const [signUpSuccess, setSignUpSuccess] = useState(false)

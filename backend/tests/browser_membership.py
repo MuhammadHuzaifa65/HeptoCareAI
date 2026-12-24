@@ -1,4 +1,5 @@
 """Run from backend with uv run --with playwright python tests/browser_membership.py and Chrome installed."""
+import json
 import secrets
 import subprocess
 import tempfile
@@ -77,8 +78,39 @@ def exercise(browser, directory):
     admin.get_by_alt_text("Payment receipt").wait_for()
     admin.get_by_text("Approve",exact=True).click()
     admin.locator("summary").filter(has_text="approved").wait_for()
+    token = member.evaluate("localStorage.getItem('hepatocare_access_token')")
+    headers = {"Authorization": "Bearer " + token}
+    saved = member.request.post(base + "/api/v1/screening/predict", headers=headers, data={
+        "age": 42, "gender": "Female", "bmi": 23, "smoking": "Never",
+        "genetic_risk": "Low", "physical_activity": 4.5, "alcohol_consumption": 0.5,
+        "diabetes": False, "hypertension": False, "liver_function_test": 19.5,
+    })
+    assert saved.ok and saved.json()["record_id"]
     member.goto(base+"/dashboard/whatif")
     member.get_by_role("heading", name="What-If Simulator").wait_for()
+    smoking = member.locator("select:has(option[value=Current])")
+    smoking.select_option("Current")
+    with member.expect_response("**/api/v1/whatif/") as scenario:
+        member.get_by_role("button", name="Run Scenario").click()
+    assert scenario.value.ok and "smoking" in scenario.value.json()["changed_fields"]
+    member.get_by_text("Scenario Result", exact=True).wait_for()
+    records = member.request.get(base + "/api/v1/screening/history", headers=headers).json()
+    assert len(records) == 1 and records[0]["inputs"]["smoking"] == "Never"
+    smoking.select_option("Former")
+    member.get_by_text("Scenario Result", exact=True).wait_for(state="hidden")
+
+    member.goto(base + "/dashboard/settings")
+    export = member.get_by_role("button", name="Export Data")
+    history = "**/api/v1/screening/history?*"
+    member.route(history, lambda route: route.fulfill(json=records * 50 if "page=1&" in route.request.url else records))
+    with member.expect_download() as download:
+        export.click()
+    assert len(json.loads(download.value.path().read_text(encoding="utf8"))["screenings"]) == 51
+    member.unroute(history)
+    member.route(history, lambda route: route.fulfill(status=500))
+    export.click()
+    member.get_by_text("Failed to export data", exact=True).wait_for()
+    member.unroute(history)
     member.goto(base+"/dashboard/screening/new")
     member.get_by_role("heading",name="Upload a scan").first.wait_for()
     other = browser.new_page()

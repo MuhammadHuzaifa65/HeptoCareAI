@@ -1,24 +1,17 @@
-import { ReactNode, useEffect, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { isAxiosError } from 'axios'
+import { Plan, Payment, date, errorText } from '../lib/billing'
 import toast from 'react-hot-toast'
 import { useAuth } from '../hooks/useAuth'
 import { api } from '../lib/api'
 
-export type Plan = { amount:string; currency:string; instructions:string; revision:string }
-export type Payment = { username:string; id:string; email:string; user_id:string; reference:string; status:string; amount:string; currency:string; created_at:string; reviewed_at:string; expires:string }
 type Membership = { user_id:string; email:string; username:string; active:boolean; plan:Plan|null; payments:Payment[]; expires:string|null }
-export const date = (s?:string|null) => s ? new Date(s).toLocaleString() : '—'
-export function errorText(e:unknown) {
-  const detail = isAxiosError(e) && e.response?.data?.detail
-  return typeof detail === 'string' ? detail : 'Request failed. Check your details and try again.'
-}
 
 function useMembership() {
   const {user} = useAuth()
   const [data,set] = useState<Membership>()
   const [error,fail] = useState('')
-  const refresh = () => api.get<Membership>('/membership').then(({data: result}) => {
+  const refresh = useCallback(() => api.get<Membership>('/membership').then(({data: result}) => {
     if (result.user_id !== user?.id || result.email !== user?.email) {
       set(undefined)
       fail('Your account changed. Please sign in again.')
@@ -26,8 +19,8 @@ function useMembership() {
     }
     set(result)
     fail('')
-  }).catch(e=>fail(errorText(e)))
-  useEffect(()=>{void refresh()},[user?.id])
+  }).catch(e=>fail(errorText(e))), [user?.id,user?.email])
+  useEffect(()=>{void refresh()},[refresh])
   return {data:data?.user_id === user?.id ? data : undefined,refresh,error}
 }
 

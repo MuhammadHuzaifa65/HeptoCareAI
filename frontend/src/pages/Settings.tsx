@@ -4,7 +4,6 @@ import {
   Settings as SettingsIcon,
   Lock,
   Download,
-  Trash2,
   ShieldAlert,
   Info,
   CheckCircle,
@@ -15,7 +14,6 @@ import { useAuth } from '../hooks/useAuth'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
-import Modal from '../components/ui/Modal'
 import toast from 'react-hot-toast'
 
 
@@ -23,8 +21,6 @@ export default function SettingsPage() {
   const { user, session } = useAuth()
   const [resetSent, setResetSent] = useState(false)
   const [sendingReset, setSendingReset] = useState(false)
-  const [confirmClearOpen, setConfirmClearOpen] = useState(false)
-  const [clearing, setClearing] = useState(false)
   const [notificationsEnabled, setNotificationsEnabled] = useState(true)
 
   const handlePasswordReset = async () => {
@@ -54,14 +50,18 @@ export default function SettingsPage() {
         headers['Authorization'] = `Bearer ${session.access_token}`
       }
 
-      // Fetch history & profile
-      const [historyRes, profileRes] = await Promise.allSettled([
-        fetch(`${BASE}/api/v1/screening/history?page=1&page_size=50`, { headers }),
-        fetch(`${BASE}/api/v1/profile/me`, { headers }),
-      ])
-
-      const historyData = historyRes.status === 'fulfilled' && historyRes.value.ok ? await historyRes.value.json() : []
-      const profileData = profileRes.status === 'fulfilled' && profileRes.value.ok ? await profileRes.value.json() : {}
+      const profileRes = await fetch(BASE + '/api/v1/profile/me', { headers })
+      if (!profileRes.ok) throw new Error()
+      const profileData = await profileRes.json()
+      const historyData: unknown[] = []
+      for (let page = 1; ; page++) {
+        const res = await fetch(BASE + '/api/v1/screening/history?page=' + page + '&page_size=50', { headers })
+        if (!res.ok) throw new Error()
+        const records = await res.json()
+        if (!Array.isArray(records)) throw new Error()
+        historyData.push(...records)
+        if (records.length < 50) break
+      }
 
       const exportPayload = {
         exported_at: new Date().toISOString(),
@@ -83,7 +83,7 @@ export default function SettingsPage() {
       URL.revokeObjectURL(url)
 
       toast.success('Data exported successfully', { id: 'export' })
-    } catch (err: unknown) {
+    } catch {
       toast.error('Failed to export data', { id: 'export' })
     }
   }
@@ -172,19 +172,12 @@ export default function SettingsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-red-50 rounded-xl border border-red-100">
             <div>
               <p className="font-semibold text-red-900 text-sm flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-red-600" /> Clear Screening History
+                <ShieldAlert className="w-4 h-4 text-red-600" /> Screening history
               </p>
               <p className="text-xs text-red-700 mt-0.5">
-                Permanently remove your previous screening records from the local session
+                Screening records are stored in your account. Deletion is unavailable here.
               </p>
             </div>
-            <Button
-              onClick={() => setConfirmClearOpen(true)}
-              variant="danger"
-              size="sm"
-            >
-              <Trash2 className="w-4 h-4 mr-1.5" /> Clear History
-            </Button>
           </div>
         </div>
       </Card>
@@ -225,36 +218,6 @@ export default function SettingsPage() {
         </div>
       </Card>
 
-      {/* Clear History Modal */}
-      <Modal
-        isOpen={confirmClearOpen}
-        onClose={() => setConfirmClearOpen(false)}
-        title="Confirm History Clearing"
-      >
-        <p className="text-sm text-slate-600 mb-6">
-          Are you sure you want to clear your local screening records? This will reset your visible screening history in the current application session.
-        </p>
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" size="sm" onClick={() => setConfirmClearOpen(false)}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            size="sm"
-            loading={clearing}
-            onClick={() => {
-              setClearing(true)
-              setTimeout(() => {
-                setClearing(false)
-                setConfirmClearOpen(false)
-                toast.success('Screening history view cleared')
-              }, 600)
-            }}
-          >
-            Clear Records
-          </Button>
-        </div>
-      </Modal>
     </div>
   )
 }

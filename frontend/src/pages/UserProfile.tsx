@@ -1,6 +1,6 @@
 import { BACKEND_URL as BASE } from '../lib/api'
 import { useState, useEffect } from 'react'
-import { User, Mail, Calendar, AtSign, Clock, ShieldCheck, Edit3, Save, X, RefreshCw } from 'lucide-react'
+import { User, Mail, Calendar, AtSign, Clock, ShieldCheck, Edit3, Save, X } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { isSupabaseConfigured } from '../lib/supabase'
 import Button from '../components/ui/Button'
@@ -21,7 +21,7 @@ interface ProfileData {
 }
 
 export default function UserProfile() {
-  const { session, user } = useAuth()
+  const { session } = useAuth()
   const [profile, setProfile] = useState<ProfileData | null>(null)
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
@@ -32,34 +32,35 @@ export default function UserProfile() {
   const [username, setUsername] = useState('')
   const [dob, setDob] = useState('')
 
-  const fetchProfile = async () => {
-    setLoading(true)
-    try {
-      const headers: HeadersInit = {}
-      if (session?.access_token) {
-        headers['Authorization'] = `Bearer ${session.access_token}`
-      }
-
-      const res = await fetch(`${BASE}/api/v1/profile/me`, { headers })
-      if (res.ok) {
-        const data = await res.json()
-        setProfile(data)
-        setFullName(data.full_name || '')
-        setUsername(data.username || '')
-        setDob(data.date_of_birth ? data.date_of_birth.substring(0, 10) : '')
-      } else {
-        throw new Error()
-      }
-    } catch {
-      toast.error('Could not load your profile. Please sign in again.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
   useEffect(() => {
-    fetchProfile()
-  }, [session, user])
+    const controller = new AbortController()
+    const fetchProfile = async () => {
+      try {
+        const headers: HeadersInit = {}
+        if (session?.access_token) {
+          headers['Authorization'] = `Bearer ${session.access_token}`
+        }
+
+        const res = await fetch(`${BASE}/api/v1/profile/me`, { headers, signal: controller.signal })
+        if (res.ok) {
+          const data = await res.json()
+          setProfile(data)
+          setFullName(data.full_name || '')
+          setUsername(data.username || '')
+          setDob(data.date_of_birth ? data.date_of_birth.substring(0, 10) : '')
+        } else {
+          throw new Error()
+        }
+      } catch {
+        if (!controller.signal.aborted) toast.error('Could not load your profile. Please sign in again.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void fetchProfile()
+    return () => controller.abort()
+  }, [session])
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()

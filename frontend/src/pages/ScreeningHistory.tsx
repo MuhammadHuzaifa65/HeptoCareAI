@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { Clock, ArrowRight, Stethoscope, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import Badge from '../components/ui/Badge'
-import LoadingSpinner from '../components/ui/LoadingSpinner'
 import Button from '../components/ui/Button'
 
 const PAGE_SIZE = 10
